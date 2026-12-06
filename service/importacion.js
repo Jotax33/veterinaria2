@@ -2,8 +2,8 @@
    y lo mezcla con lo que ya hay. Nunca pierde datos tuyos. */
 import { estado } from './estado.js';
 import { aISO, deISO, formatearFecha, resultadosATexto, sinAcentos, textoAResultados } from './formato.js';
-import { claveExamen, claveMascota, normalizarMascota } from './mascota.js';
-import { enviar, limpiar, nubeCrear, idPara, refDe } from './firebase.js';
+import { claveExamen, claveImagen, claveMascota, normalizarMascota, unaPendiente } from './mascota.js';
+import { cambiosImagen, enviar, limpiar, nubeCrear, idPara, refDe } from './firebase.js';
 
 export const ETIQUETAS = {
   'ingreso': 'ingreso', 'turno': 'turno', 'ficha editada': 'ficha', 'especie': 'especie', 'sexo': 'sexo', 'raza': 'raza', 'edad': 'edad', 'peso': 'peso',
@@ -75,6 +75,8 @@ export function parsearMensaje(texto) {
     const nombre = lineas[ini].replace(/^\d+\.\s+/, '').trim();
     const c = {};
     const exams = [];
+    const ecos = [];    // ecografías y radiografías con fecha (formato nuevo)
+    const radios = [];
     const clins = [];
     let ref = null;   // campo de texto al que se pegan las líneas siguientes (texto de varias líneas)
     let cur = null;   // clínico que se está leyendo
@@ -126,6 +128,15 @@ export function parsearMensaje(texto) {
         exams.push(e); ref = { o: e, k: 'detalle' }; blancos = 0;
         continue;
       }
+      // "Ecografía tomada (09/11/2026): lo que se vio"  /  "Radiografía pendiente (12/11/2026):"
+      const mi = /^(ecografia|radiografia)\s+(tomada|pendiente)\s*\((\d{1,2}\/\d{1,2}\/\d{4})\)\s*:/.exec(n);
+      if (mi) {
+        const pendiente = mi[2] === 'pendiente';
+        const x = { fecha: fechaDeTexto(mi[3]), estado: pendiente ? 'Pendiente' : 'Sí', hallazgos: pendiente ? '' : l.slice(l.indexOf(':', l.indexOf(')')) + 1).trim() };
+        (mi[1] === 'ecografia' ? ecos : radios).push(x);
+        ref = pendiente ? null : { o: x, k: 'hallazgos' }; blancos = 0;
+        continue;
+      }
       const p = l.indexOf(':');
       const clave = p > 0 ? ETIQUETAS[sinAcentos(l.slice(0, p))] : undefined;
       if (clave) { c[clave] = l.slice(p + 1).trim(); ref = { o: c, k: clave }; blancos = 0; }
@@ -151,8 +162,14 @@ export function parsearMensaje(texto) {
     }
 
     const retro = gato ? opcionSiNoPendiente(c.retro) : null;
-    const eco = opcionSiNoPendiente(c.eco);
-    const radio = opcionSiNoPendiente(c.radio);
+    // Ecografías y radiografías: formato con fechas (nuevo) o el formato antiguo (una sola: "Ecografía: Sí" + "Hallazgos ecografía: ...")
+    const imagenes = (lista, valor, fechaPend, hallazgos) => {
+      if (lista.length) return unaPendiente(lista.map((x) => ({ ...x, fecha: x.fecha ?? fechaIngreso })));
+      const e = opcionSiNoPendiente(valor);
+      if (e === 'Sí') return [{ fecha: fechaIngreso, estado: 'Sí', hallazgos: hallazgos || '' }];
+      if (e === 'Pendiente') return [{ fecha: fechaDeTexto(fechaPend) ?? fechaIngreso, estado: 'Pendiente', hallazgos: '' }];
+      return [];
+    };
     const turno = fechaHoraDeTexto(c.turno);
     const ficha = fechaHoraDeTexto(c.ficha);
 
@@ -169,12 +186,8 @@ export function parsearMensaje(texto) {
       resultadosRetrovirales: retro === 'Sí' ? resultadosATexto(textoAResultados(c.resretro)) : '',
       examenes,
       clinicos: clins.sort((a, b) => a.fecha - b.fecha),
-      ecografia: eco,
-      fechaEcografia: eco === 'Pendiente' ? fechaDeTexto(c.fechaeco) : null,
-      hallazgosEcografia: eco === 'Sí' ? (c.hallazgos || '') : '',
-      radiografia: radio,
-      fechaRadiografia: radio === 'Pendiente' ? fechaDeTexto(c.fecharadio) : null,
-      hallazgosRadiografia: radio === 'Sí' ? (c.hallazgosradio || '') : '',
+      ecografias: imagenes(ecos, c.eco, c.fechaeco, c.hallazgos),
+      radiografias: imagenes(radios, c.radio, c.fecharadio, c.hallazgosradio),
       enAyuno: esSi(c.ayuno),
       comentarios: c.comentarios || '',
       fechaIngreso,
@@ -212,11 +225,22 @@ export function mezclarFicha(ya, m) {
     infeccioso: masNuevo ? m.infeccioso : (ya.infeccioso || m.infeccioso),  // ante la duda se mantiene la alerta
     enAyuno: masNuevo ? m.enAyuno : ya.enAyuno,
     ...par('retrovirales', 'resultadosRetrovirales'),
-    ...par('ecografia', 'hallazgosEcografia', 'fechaEcografia'),
-    ...par('radiografia', 'hallazgosRadiografia', 'fechaRadiografia'),
     fichaModificada: Math.max(fichaLocal, m.fichaModificada ?? 0),
     fechaModificacion: mods.length ? Math.max(...mods) : (ya.fechaModificacion ?? m.fechaModificacion ?? null)
   };
+}
+
+/** Ecografías o radiografías del mensaje que la ficha todavía no tiene. Solo puede haber una pendiente a la vez: si ya hay una, no se agrega otra. */
+export function imagenesNuevas(yaLista, mLista) {
+  const claves = new Set(yaLista.map(claveImagen));
+  let hayPendiente = yaLista.some((x) => x.estado === 'Pendiente');
+  const nuevas = [];
+  for (const x of mLista) {
+    if (claves.has(claveImagen(x))) continue;
+    if (x.estado === 'Pendiente') { if (hayPendiente) continue; hayPendiente = true; }
+    claves.add(claveImagen(x)); nuevas.push(x);
+  }
+  return nuevas;
 }
 
 /** Si la mascota ya existe, se UNEN clínicos y exámenes y se mezcla la ficha (no se pierde nada tuyo); si no, se crea. */
@@ -239,6 +263,9 @@ export async function importarMascotas(lista) {
       const upd = limpiar(mezclarFicha(ya, { ...m, modificacionPrecisa }));
       if (nuevosMed.length) upd.medicamentos = estado.FB.arrayUnion(...nuevosMed.map(limpiar));
       if (nuevosCm.length) upd.comentariosMedico = estado.FB.arrayUnion(...nuevosCm.map(limpiar));
+      Object.assign(upd,
+        ...cambiosImagen(ya, 'ecografias', imagenesNuevas(ya.ecografias, m.ecografias ?? [])),
+        ...cambiosImagen(ya, 'radiografias', imagenesNuevas(ya.radiografias, m.radiografias ?? [])));
       if (nuevosCl.length) upd.clinicos = estado.FB.arrayUnion(...nuevosCl.map(limpiar));
       if (nuevosEx.length) upd.examenes = estado.FB.arrayUnion(...nuevosEx.map(limpiar));
       enviar(estado.FB.updateDoc(refDe(ya.id), upd));

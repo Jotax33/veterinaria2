@@ -3,7 +3,7 @@ import { app } from '../service/dom.js';
 import { estado } from '../service/estado.js';
 import { aviso } from '../service/avisos.js';
 import { aISO, deISO, formatearHora } from '../service/formato.js';
-import { buscarMascota, examenesOrdenados } from '../service/mascota.js';
+import { buscarMascota, examenesOrdenados, imagenesOrdenadas } from '../service/mascota.js';
 import { borradorValido, borradorVacio, construirClinico, diaDeNoche, fechaDesdeDatos } from '../service/clinicos.js';
 import { borradorHtVacio, borradorHtValido, construirHematocrito, hayErrorHt } from '../service/hematocrito.js';
 import { dialogoVacio, dialogoValido } from '../service/dialogos.js';
@@ -12,7 +12,7 @@ import {
 } from '../service/tratamiento.js';
 import { SITUACIONES_QUE_ARCHIVAN } from '../service/situacion.js';
 import {
-  nubeActualizar, nubeReingresar, nubeAgregarClinico, nubeAgregarExamen, nubeAgregarHematocrito, nubeAgregarMedicamento, nubeAgregarComentarioMedico, nubeEditarComentarioMedico, nubeEditarClinico, nubeEditarExamen, nubeQuitar
+  nubeActualizar, nubeImagenes, nubeReingresar, nubeAgregarClinico, nubeAgregarExamen, nubeAgregarHematocrito, nubeAgregarMedicamento, nubeAgregarComentarioMedico, nubeEditarComentarioMedico, nubeEditarClinico, nubeEditarExamen, nubeQuitar
 } from '../service/firebase.js';
 import { plantillaDetalle } from '../templates/plantillaDetalle.js';
 
@@ -203,12 +203,14 @@ export function paginaDetalle(id) {
           nubeAgregarMedicamento(id, construirMedicamento(d, vista.mf, vista.mt, m));
           aviso('Medicamento agregado');
         }
-      } else if (d.tipo === 'eco' && m.ecografia === 'Pendiente') {
-        nubeActualizar(id, { ecografia: 'Sí', hallazgosEcografia: d.texto.trim(), fechaEcografia: Date.now(), fechaModificacion: Date.now(), fichaModificada: Date.now() });
-        aviso('Ecografía marcada como tomada');
-      } else if (d.tipo === 'radio' && m.radiografia === 'Pendiente') {
-        nubeActualizar(id, { radiografia: 'Sí', hallazgosRadiografia: d.texto.trim(), fechaRadiografia: Date.now(), fechaModificacion: Date.now(), fichaModificada: Date.now() });
-        aviso('Radiografía marcada como tomada');
+      } else if (d.tipo === 'eco' || d.tipo === 'radio') {
+        // Marcar como tomada: la pendiente se reemplaza por una realizada (con la fecha de hoy y lo que se vio)
+        const campo = d.tipo === 'eco' ? 'ecografias' : 'radiografias';
+        const pend = imagenesOrdenadas(m, campo)[d.idx];
+        if (pend && pend.estado === 'Pendiente') {
+          nubeImagenes(m, campo, [{ fecha: Date.now(), estado: 'Sí', hallazgos: d.texto.trim() }], [pend]);
+          aviso(d.tipo === 'eco' ? 'Ecografía marcada como tomada' : 'Radiografía marcada como tomada');
+        }
       }
       estado.dialogo = null; redibujar();
       return;
@@ -282,13 +284,20 @@ export function paginaDetalle(id) {
       if (e1 && e1.estado !== 'Tomados') { estado.dialogo = dialogoVacio('examen', Number(b.dataset.tomarEx)); redibujar(); }
       return;
     }
-    if (b.dataset.tomarEco !== undefined) {
-      if (m.ecografia === 'Pendiente') { estado.dialogo = dialogoVacio('eco'); redibujar(); }
-      return;
-    }
-    if (b.dataset.tomarRadio !== undefined) {
-      if (m.radiografia === 'Pendiente') { estado.dialogo = dialogoVacio('radio'); redibujar(); }
-      return;
+    for (const [tipo, campo, dTomar, dQuitar, nombre] of [
+      ['eco', 'ecografias', 'tomarEco', 'quitarEco', 'esta ecografía'],
+      ['radio', 'radiografias', 'tomarRadio', 'quitarRadio', 'esta radiografía']
+    ]) {
+      if (b.dataset[dTomar] !== undefined) {
+        const x = imagenesOrdenadas(m, campo)[Number(b.dataset[dTomar])];
+        if (x && x.estado === 'Pendiente') { estado.dialogo = dialogoVacio(tipo, Number(b.dataset[dTomar])); redibujar(); }
+        return;
+      }
+      if (b.dataset[dQuitar] !== undefined) {
+        const x = imagenesOrdenadas(m, campo)[Number(b.dataset[dQuitar])];
+        if (x && confirm(`¿Quitar ${nombre} de la lista?`)) nubeImagenes(m, campo, [], [x]);
+        return;
+      }
     }
     if (b.dataset.quitarEx !== undefined) {
       const e1 = examenesOrdenados(m)[Number(b.dataset.quitarEx)];

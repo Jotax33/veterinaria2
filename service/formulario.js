@@ -1,5 +1,6 @@
 /* Datos del formulario de mascota: estado inicial, validación y conversión a la mascota que se guarda. */
 import { aISO, deISO, resultadosATexto, textoAResultados } from './formato.js';
+import { pendienteDe } from './mascota.js';
 
 export function estadoVacio() {
   return {
@@ -7,8 +8,9 @@ export function estadoVacio() {
     motivoIngreso: '', diagnostico: '', infeccioso: false,
     retrovirales: '', resultados: [],
     estadoExamenes: 'No', fechaExamenes: aISO(Date.now()), examenesPorTomar: '',
-    ecografia: '', fechaEcografia: aISO(Date.now()), hallazgosEcografia: '',
-    radiografia: '', fechaRadiografia: aISO(Date.now()), hallazgosRadiografia: '',
+    // Ecografía y radiografía del formulario = la que se está AGREGANDO (las ya registradas se ven en el detalle)
+    ecografia: '', fechaEcografia: aISO(Date.now()), hallazgosEcografia: '', hayEcoPendiente: false,
+    radiografia: '', fechaRadiografia: aISO(Date.now()), hallazgosRadiografia: '', hayRadioPendiente: false,
     enAyuno: false, comentarios: ''
   };
 }
@@ -21,11 +23,10 @@ export function estadoDesde(m) {
     retrovirales: m.retrovirales ?? '', resultados: textoAResultados(m.resultadosRetrovirales),
     // Al editar, los exámenes ya registrados se ven en el detalle; aquí se agrega uno nuevo.
     estadoExamenes: 'No', fechaExamenes: aISO(Date.now()), examenesPorTomar: '',
-    // Si está pendiente, la fecha guardada es el día en que se hará; si no, se propone hoy
-    ecografia: m.ecografia ?? '', hallazgosEcografia: m.hallazgosEcografia ?? '',
-    fechaEcografia: aISO(m.ecografia === 'Pendiente' && m.fechaEcografia ? m.fechaEcografia : Date.now()),
-    radiografia: m.radiografia ?? '', hallazgosRadiografia: m.hallazgosRadiografia ?? '',
-    fechaRadiografia: aISO(m.radiografia === 'Pendiente' && m.fechaRadiografia ? m.fechaRadiografia : Date.now()),
+    // Al editar, las ecografías y radiografías ya registradas se ven en el detalle; aquí se agrega una nueva.
+    // Solo puede haber una pendiente a la vez: si ya hay una, aquí solo se puede agregar una realizada.
+    ecografia: '', hallazgosEcografia: '', fechaEcografia: aISO(Date.now()), hayEcoPendiente: !!pendienteDe(m, 'ecografias'),
+    radiografia: '', hallazgosRadiografia: '', fechaRadiografia: aISO(Date.now()), hayRadioPendiente: !!pendienteDe(m, 'radiografias'),
     enAyuno: !!m.enAyuno, comentarios: m.comentarios ?? ''
   };
 }
@@ -49,8 +50,12 @@ export function aMascota(s, base) {
   const v = validar(s);
   const gato = s.especie === 'Gato';
   const examenes = [...(base.examenes || [])];
-  // Fecha en que se registró o cambió el estado de la ecografía / radiografía (se ve en la lista de exámenes)
-  const fechaDe = (nuevo, previo, fPrevia) => (nuevo ? (nuevo === previo && fPrevia ? fPrevia : Date.now()) : null);
+  // Ecografía / radiografía nueva (si se eligió Sí o Pendiente): se suma a la lista. Pendiente: la fecha es el día en que se hará.
+  const agregar = (lista, estadoNuevo, fechaISO, hallazgos) => {
+    if (estadoNuevo === 'Sí') return [...lista, { fecha: Date.now(), estado: 'Sí', hallazgos: hallazgos.trim() }];
+    if (estadoNuevo === 'Pendiente' && !lista.some((x) => x.estado === 'Pendiente')) return [...lista, { fecha: deISO(fechaISO), estado: 'Pendiente', hallazgos: '' }];
+    return lista;
+  };
   if (s.estadoExamenes !== 'No') {
     examenes.push({ fecha: deISO(s.fechaExamenes || aISO(Date.now())), estado: s.estadoExamenes, detalle: s.examenesPorTomar.trim() });
   }
@@ -69,13 +74,8 @@ export function aMascota(s, base) {
     resultadosRetrovirales: gato && s.retrovirales === 'Sí' ? resultadosATexto(s.resultados) : '',
     examenes,
     clinicos: base.clinicos || [],
-    ecografia: s.ecografia || null,
-    // Pendiente: la fecha es el día en que se hará. Sí: el día en que se registró.
-    fechaEcografia: s.ecografia === 'Pendiente' ? deISO(s.fechaEcografia) : fechaDe(s.ecografia, base.ecografia, base.fechaEcografia),
-    hallazgosEcografia: s.ecografia === 'Sí' ? s.hallazgosEcografia.trim() : '',
-    radiografia: s.radiografia || null,
-    fechaRadiografia: s.radiografia === 'Pendiente' ? deISO(s.fechaRadiografia) : fechaDe(s.radiografia, base.radiografia, base.fechaRadiografia),
-    hallazgosRadiografia: s.radiografia === 'Sí' ? s.hallazgosRadiografia.trim() : '',
+    ecografias: agregar(base.ecografias || [], s.ecografia, s.fechaEcografia, s.hallazgosEcografia),
+    radiografias: agregar(base.radiografias || [], s.radiografia, s.fechaRadiografia, s.hallazgosRadiografia),
     enAyuno: s.enAyuno,
     comentarios: s.comentarios.trim(),
     fechaIngreso: deISO(s.fecha || aISO(Date.now()))

@@ -1,6 +1,8 @@
-/* Molécula: la caja de la ecografía en la lista de exámenes. */
+/* Molécula: la caja de las ecografías en la lista de exámenes. */
 import { cajaExamenImagen } from './cajaExamenImagen.js';
+import { imagenesOrdenadas } from '../service/mascota.js';
 
 export const cajaEcografia = (m) => cajaExamenImagen({
-  nombre: 'Ecografía', clase: 'caja-eco', valor: m.ecografia, fecha: m.fechaEcografia ?? m.fechaIngreso, attrBoton: 'data-tomar-eco="1"'
+  titulo: 'Ecografías', nombre: 'ecografía', clase: 'caja-eco', lista: imagenesOrdenadas(m, 'ecografias'),
+  attrTomar: 'data-tomar-eco', attrQuitar: 'data-quitar-eco'
 });

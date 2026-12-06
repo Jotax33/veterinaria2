@@ -1,17 +1,21 @@
-/* Molécula: la caja de un examen de imagen (ecografía o radiografía) con fecha, estado y botón "Marcar como tomada".
-   Solo se dibuja si el examen está pendiente o realizado. */
+/* Molécula: la caja de ecografías o radiografías, una fila por cada una (fecha, estado y botones).
+   Las pendientes tienen el botón "Marcar como tomada". Solo se dibuja si hay al menos una. */
 import { aISO, formatearFecha } from '../service/formato.js';
 import { etiqueta } from '../atoms/etiqueta.js';
 import { boton } from '../atoms/boton.js';
 
-export function cajaExamenImagen({ nombre, clase, valor, fecha, attrBoton }) {
-  const pendiente = valor === 'Pendiente';
-  if (!pendiente && valor !== 'Sí') return '';
-  const minus = nombre.toLowerCase();
-  return `<section class="caja ${clase}"><h2 class="caja-t">${nombre}</h2>
-    <ul class="lista-ex"><li class="fila-ex">
-      <time datetime="${aISO(fecha)}">${formatearFecha(fecha)}</time>
-      <span class="det">${etiqueta(pendiente ? 'pendiente' : 'tomado', pendiente ? 'Pendiente' : 'Tomada')}${nombre} ${pendiente ? 'por realizar' : 'realizada'}</span>
-      <span class="acc-ex">${pendiente ? boton({ clase: 'ok', texto: 'Marcar como tomada', attrs: `${attrBoton} aria-label="Marcar ${minus} como tomada"` }) : ''}</span>
-    </li></ul></section>`;
+export function cajaExamenImagen({ titulo, nombre, clase, lista, attrTomar, attrQuitar }) {
+  if (lista.length === 0) return '';
+  const filas = lista.map((x, i) => {
+    const pendiente = x.estado === 'Pendiente';
+    return `<li class="fila-ex">
+      <time datetime="${aISO(x.fecha)}">${pendiente ? 'Se hará el ' : ''}${formatearFecha(x.fecha)}</time>
+      <span class="det">${etiqueta(pendiente ? 'pendiente' : 'tomado', pendiente ? 'Pendiente' : 'Tomada')}${titulo.slice(0, -1)} ${pendiente ? 'por realizar' : 'realizada'}</span>
+      <span class="acc-ex">
+        ${pendiente ? boton({ clase: 'ok', texto: 'Marcar como tomada', attrs: `${attrTomar}="${i}" aria-label="Marcar ${nombre} como tomada"` }) : ''}
+        ${boton({ clase: 'peligro', texto: 'Quitar', attrs: `${attrQuitar}="${i}" aria-label="Quitar ${nombre}"` })}
+      </span>
+    </li>`;
+  }).join('');
+  return `<section class="caja ${clase}"><h2 class="caja-t">${titulo}</h2><ul class="lista-ex">${filas}</ul></section>`;
 }

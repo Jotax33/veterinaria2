@@ -2,7 +2,7 @@
    Solo se exporta UN turno: hay que elegir fecha y turno (Día o Noche). No se puede exportar todos los clínicos a la vez. */
 import { estado } from './estado.js';
 import { formatearEdad, formatearFecha, formatearFechaHora, deISO, textoPeso, tituloExamenes } from './formato.js';
-import { clinicosOrdenados, examenesOrdenados, mascotasActivas } from './mascota.js';
+import { clinicosOrdenados, examenesOrdenados, imagenesOrdenadas, mascotasActivas } from './mascota.js';
 import { comentarioMedicoDe, medicamentosDe } from './tratamiento.js';
 import { coincideFechaTurno, diaSiguienteISO, glicemiaTexto } from './clinicos.js';
 
@@ -10,6 +10,16 @@ import { coincideFechaTurno, diaSiguienteISO, glicemiaTexto } from './clinicos.j
 export const filtroExpListo = () => !!estado.filtroExp.fc && (estado.filtroExp.tt === 'Día' || estado.filtroExp.tt === 'Noche');
 export const coincideFiltroExp = (c) => coincideFechaTurno(c, estado.filtroExp.fc, estado.filtroExp.tt);
 export const clinicosAExportar = (m) => clinicosOrdenados(m).filter(coincideFiltroExp);
+
+/** Una línea por cada ecografía o radiografía: "Ecografía tomada (09/11/2026): lo que se vio" / "Ecografía pendiente (12/11/2026):" */
+function lineasImagen(L, nombre, lista) {
+  if (lista.length === 0) { L.push(`   ${nombre}: Sin registrar`); return; }
+  for (const x of lista) {
+    L.push(x.estado === 'Pendiente'
+      ? `   ${nombre} pendiente (${formatearFecha(x.fecha)}):`
+      : `   ${nombre} tomada (${formatearFecha(x.fecha)}): ${x.hallazgos}`);
+  }
+}
 
 export function generarTextoExportacion() {
   const activas = mascotasActivas();
@@ -56,12 +66,8 @@ export function generarTextoExportacion() {
       for (const e of examenesOrdenados(m)) {
         L.push(`   ${tituloExamenes(e.estado)} (${formatearFecha(e.fecha)}): ${e.detalle}`);
       }
-      L.push(`   Ecografía: ${m.ecografia ?? 'Sin registrar'}`);
-      if (m.ecografia === 'Pendiente' && m.fechaEcografia) L.push(`   Ecografía pendiente para: ${formatearFecha(m.fechaEcografia)}`);
-      if (m.ecografia === 'Sí' && m.hallazgosEcografia) L.push(`   Hallazgos ecografía: ${m.hallazgosEcografia}`);
-      L.push(`   Radiografía: ${m.radiografia ?? 'Sin registrar'}`);
-      if (m.radiografia === 'Pendiente' && m.fechaRadiografia) L.push(`   Radiografía pendiente para: ${formatearFecha(m.fechaRadiografia)}`);
-      if (m.radiografia === 'Sí' && m.hallazgosRadiografia) L.push(`   Hallazgos radiografía: ${m.hallazgosRadiografia}`);
+      lineasImagen(L, 'Ecografía', imagenesOrdenadas(m, 'ecografias'));
+      lineasImagen(L, 'Radiografía', imagenesOrdenadas(m, 'radiografias'));
       L.push(`   En ayuno: ${m.enAyuno ? 'Sí' : 'No'}`);
       if (m.comentarios) L.push(`   Comentarios: ${m.comentarios}`);
       for (const c of clinicosAExportar(m)) {

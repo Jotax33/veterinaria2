@@ -13,6 +13,22 @@ const campoPendiente = (k, titulo, valor, errId, error) =>
     <input type="date" data-k="${k}" value="${esc(valor)}" ${error ? 'aria-invalid="true"' : ''}>
     <small class="err" id="${errId}" ${error ? '' : 'hidden'}>Elige el día</small></label>`;
 
+/** Sección de ecografía o radiografía. Al crear: Sí / No / Pendiente. Al editar: las ya registradas se ven en el detalle y aquí se
+    agrega una nueva (solo puede haber una pendiente a la vez, así que si ya hay una solo se ofrece agregar una realizada). */
+function seccionImagen({ s, modo, titulo, nombre, k, kFecha, kHall, hayPendiente, errFecha, errHall }) {
+  const editar = modo === 'editar';
+  const opciones = !editar ? ['Sí', 'No', 'Pendiente'] : hayPendiente ? ['Sí'] : ['Sí', 'Pendiente'];
+  const ayuda = !editar ? ''
+    : `<p class="ayuda">Las ${nombre === 'ecografía' ? 'ecografías' : 'radiografías'} ya registradas se ven en el detalle. Aquí puedes agregar una nueva.${hayPendiente
+      ? ` Ya hay una ${nombre} pendiente: márcala como tomada en el detalle para poder agendar otra.` : ''}</p>`;
+  return seccionForm(titulo, `
+    ${ayuda}
+    ${grupoCasillasExclusivo(k, editar ? `Agregar ${nombre}` : titulo, opciones, s[k])}
+    ${s[k] === 'Pendiente' ? campoPendiente(kFecha, `¿Qué día se hará la ${nombre}?`, s[kFecha], errFecha[0], errFecha[1]) : ''}
+    ${s[k] === 'Sí' ? campoTexto(kHall, `¿Qué se vio en la ${nombre}?`, s[kHall], {
+        area: true, errId: errHall[0], errTexto: `Obligatorio si la ${nombre} es Sí`, error: errHall[1] }) : ''}`);
+}
+
 export function plantillaFormulario(s, modo) {
   const v = validar(s);
   const titExamenes = tituloExamenes(s.estadoExamenes);
@@ -53,17 +69,11 @@ export function plantillaFormulario(s, modo) {
       ${campoTexto('examenesPorTomar', titExamenes, s.examenesPorTomar, {
         errId: 'err-ex', errTexto: 'Obligatorio si los exámenes están Tomados o Pendientes', error: v.examenesFalta })}` : ''}`)}
 
-    ${seccionForm('Ecografía', `
-    ${grupoCasillasExclusivo('ecografia', 'Ecografía', ['Sí', 'No', 'Pendiente'], s.ecografia)}
-    ${s.ecografia === 'Pendiente' ? campoPendiente('fechaEcografia', '¿Qué día se hará la ecografía?', s.fechaEcografia, 'err-fecha-eco', v.fechaEcoFalta) : ''}
-    ${s.ecografia === 'Sí' ? campoTexto('hallazgosEcografia', '¿Qué se vio en la ecografía?', s.hallazgosEcografia, {
-        area: true, errId: 'err-hall', errTexto: 'Obligatorio si la ecografía es Sí', error: v.hallazgosFalta }) : ''}`)}
+    ${seccionImagen({ s, modo, titulo: 'Ecografía', nombre: 'ecografía', k: 'ecografia', kFecha: 'fechaEcografia', kHall: 'hallazgosEcografia',
+      hayPendiente: s.hayEcoPendiente, errFecha: ['err-fecha-eco', v.fechaEcoFalta], errHall: ['err-hall', v.hallazgosFalta] })}
 
-    ${seccionForm('Radiografía', `
-    ${grupoCasillasExclusivo('radiografia', 'Radiografía', ['Sí', 'No', 'Pendiente'], s.radiografia)}
-    ${s.radiografia === 'Pendiente' ? campoPendiente('fechaRadiografia', '¿Qué día se hará la radiografía?', s.fechaRadiografia, 'err-fecha-radio', v.fechaRadioFalta) : ''}
-    ${s.radiografia === 'Sí' ? campoTexto('hallazgosRadiografia', '¿Qué se vio en la radiografía?', s.hallazgosRadiografia, {
-        area: true, errId: 'err-hall-radio', errTexto: 'Obligatorio si la radiografía es Sí', error: v.hallazgosRadioFalta }) : ''}`)}
+    ${seccionImagen({ s, modo, titulo: 'Radiografía', nombre: 'radiografía', k: 'radiografia', kFecha: 'fechaRadiografia', kHall: 'hallazgosRadiografia',
+      hayPendiente: s.hayRadioPendiente, errFecha: ['err-fecha-radio', v.fechaRadioFalta], errHall: ['err-hall-radio', v.hallazgosRadioFalta] })}
 
     ${seccionForm('Otros datos', `
       <label class="opt"><input type="checkbox" data-bool="enAyuno" ${s.enAyuno ? 'checked' : ''}><span>En ayuno</span></label>

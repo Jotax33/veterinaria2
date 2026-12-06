@@ -1,6 +1,6 @@
 /* Nube (Firebase): carga del SDK, inicio de sesión y base de datos Firestore que se sincroniza entre todos. */
 import { estado } from './estado.js';
-import { claveMascota, normalizarMascota } from './mascota.js';
+import { CAMPOS_IMAGEN, claveImagen, claveMascota, normalizarMascota } from './mascota.js';
 
 export const firebaseConfig = {
   apiKey: "AIzaSyBOv64h66BwFNUUHkILWyk5PPuOvRLZ4kA",
@@ -87,10 +87,32 @@ export const nubeEditarComentarioMedico = (id, viejo, nuevo) => {
 export const nubeAgregarHematocrito = (id, h) => enviar(estado.FB.updateDoc(refDe(id), { hematocritos: estado.FB.arrayUnion(limpiar(h)), fechaModificacion: Date.now() }));
 export const nubeAgregarExamen = (id, e) => enviar(estado.FB.updateDoc(refDe(id), { examenes: estado.FB.arrayUnion(limpiar(e)), fechaModificacion: Date.now() }));
 export const nubeQuitar = (id, campo, item) => enviar(estado.FB.updateDoc(refDe(id), { [campo]: estado.FB.arrayRemove(limpiar(item)) }));
+/**
+ * Cambios para la lista de ecografías o radiografías ('ecografias' | 'radiografias'): solo se agrega o quita un elemento,
+ * nunca se reescribe la lista (así no se pisan los cambios de otra persona). Devuelve una lista de objetos para updateDoc.
+ * La primera vez que se toca una ficha antigua (que tenía la ecografía/radiografía en campos sueltos), se pasa todo
+ * a la lista de una vez y se vacían los campos viejos, para no perder lo que ya estaba registrado.
+ */
+export function cambiosImagen(m, campo, agregar = [], quitar = []) {
+  if (!agregar.length && !quitar.length) return [];
+  if (m._legado?.[campo]) {
+    const fuera = new Set(quitar.map(claveImagen));
+    const lista = [...m[campo].filter((x) => !fuera.has(claveImagen(x))), ...agregar];
+    return [{ [campo]: limpiar(lista), ...Object.fromEntries(CAMPOS_IMAGEN[campo].viejos.map((k) => [k, null])) }];
+  }
+  const r = [];
+  if (agregar.length) r.push({ [campo]: estado.FB.arrayUnion(...agregar.map(limpiar)) });
+  if (quitar.length) r.push({ [campo]: estado.FB.arrayRemove(...quitar.map(limpiar)) });
+  return r;
+}
+/** Agrega y/o quita ecografías o radiografías de una mascota (ej.: marcar la pendiente como tomada = quitar la pendiente y agregar la tomada). */
+export const nubeImagenes = (m, campo, agregar = [], quitar = []) => {
+  cambiosImagen(m, campo, agregar, quitar).forEach((c, i) => enviar(estado.FB.updateDoc(refDe(m.id), i === 0 ? { ...c, fechaModificacion: Date.now(), fichaModificada: Date.now() } : c)));
+};
 export const nubeBorrar = (id) => enviar(estado.FB.deleteDoc(refDe(id)));
 /** Edita los datos de la ficha; si se agregó un examen nuevo, se suma a la lista sin reescribirla. */
-export const nubeEditarFicha = (id, campos, examenNuevo) => {
-  const upd = limpiar(campos);
+export const nubeEditarFicha = (id, campos, examenNuevo, imagenes = {}) => {
+  const upd = { ...limpiar(campos), ...imagenes };
   if (examenNuevo) upd.examenes = estado.FB.arrayUnion(limpiar(examenNuevo));
   enviar(estado.FB.updateDoc(refDe(id), upd));
 };
